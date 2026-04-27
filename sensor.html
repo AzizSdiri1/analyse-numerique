@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How LiDAR Sensors Work — Sensor Explainer</title>
+  <meta name="description"
+    content="Interactive educational demo showing how LiDAR sensors scan obstacles using angular sweeps, building up a point cloud that feeds into numerical integration algorithms." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="sensor.css" />
+</head>
+
+<body>
+
+  <!-- ── NAV ── -->
+  <nav class="top-nav">
+    <a href="index.html" class="nav-back">← Safety Braking Simulator</a>
+    <div class="nav-title">
+      <span class="nav-icon">📡</span>
+      How LiDAR Sensors Work
+    </div>
+    <div class="nav-tags">
+      <span class="tag tag-cyan">Interactive</span>
+      <span class="tag tag-purple">Educational</span>
+    </div>
+  </nav>
+
+  <!-- ── HERO ── -->
+  <header class="hero">
+    <div class="hero-inner">
+      <h1 class="hero-title">How Does a <span class="grad">LiDAR Sensor</span> See an Obstacle?</h1>
+      <p class="hero-desc">
+        LiDAR (<em>Light Detection And Ranging</em>) works by firing laser pulses at many different angles and measuring
+        the distance each pulse travels before bouncing back off an obstacle.
+        Each angle produces one data point — together they form the array that feeds our numerical integration.
+      </p>
+    </div>
+  </header>
+
+  <main class="page-main">
+
+    <!-- ═══ ROW 1: Main sweep visualiser ═══ -->
+    <section class="row-split">
+
+      <!-- LEFT: Top-down canvas -->
+      <div class="canvas-card" id="sweepCard">
+        <div class="canvas-card-header">
+          <h2 class="canvas-title">Top-Down Sensor View</h2>
+          <div class="canvas-controls">
+            <button id="btnSweep" class="ctrl-btn ctrl-primary">▶ Start Sweep</button>
+            <button id="btnReset" class="ctrl-btn">↺ Reset</button>
+          </div>
+        </div>
+        <canvas id="topCanvas" class="main-canvas"></canvas>
+        <div class="canvas-legend">
+          <span class="leg-item"><span class="leg-dot" style="background:#6ee7f7"></span>Active laser ray</span>
+          <span class="leg-item"><span class="leg-dot" style="background:#fbbf24"></span>Hit point</span>
+          <span class="leg-item"><span class="leg-dot" style="background:#f87171"></span>Obstacle</span>
+          <span class="leg-item"><span class="leg-dot leg-line" style="background:rgba(110,231,247,0.25)"></span>No-hit
+            ray</span>
+        </div>
+      </div>
+
+      <!-- RIGHT: Controls + explanation -->
+      <div class="info-col">
+
+        <div class="config-card">
+          <h3 class="config-title">⚙️ Scan Configuration</h3>
+
+          <div class="ctrl-row">
+            <label class="ctrl-label" for="numRays">
+              Number of rays (n)
+              <span class="ctrl-val mono" id="nVal">10</span>
+            </label>
+            <input type="range" id="numRays" min="4" max="36" step="2" value="10" class="slider" />
+            <div class="slider-ends"><span>4 (coarse)</span><span>36 (fine)</span></div>
+          </div>
+
+          <div class="ctrl-row">
+            <label class="ctrl-label" for="sweepSpeed">
+              Sweep speed
+              <span class="ctrl-val mono" id="speedVal">medium</span>
+            </label>
+            <input type="range" id="sweepSpeed" min="1" max="5" step="1" value="3" class="slider" />
+            <div class="slider-ends"><span>slow</span><span>fast</span></div>
+          </div>
+
+          <div class="ctrl-row">
+            <label class="ctrl-label" for="obstacleShape">Obstacle shape</label>
+            <select id="obstacleShape" class="select-ctrl">
+              <option value="car">Parked Car</option>
+              <option value="wall">Flat Wall</option>
+              <option value="pole">Thin Pole</option>
+              <option value="person">Pedestrian</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="info-card">
+          <h3 class="info-card-title">🔍 What's happening?</h3>
+          <div class="step-list" id="stepList">
+            <div class="step-item step-inactive" id="step1">
+              <div class="step-num">1</div>
+              <div class="step-body">
+                <strong>Laser fires at angle θ</strong><br>
+                The sensor emits a narrow laser beam at a specific horizontal angle.
+              </div>
+            </div>
+            <div class="step-item step-inactive" id="step2">
+              <div class="step-num">2</div>
+              <div class="step-body">
+                <strong>Ray travels until it hits</strong><br>
+                The beam travels at the speed of light until it hits a surface and bounces back.
+              </div>
+            </div>
+            <div class="step-item step-inactive" id="step3">
+              <div class="step-num">3</div>
+              <div class="step-body">
+                <strong>Distance is recorded</strong><br>
+                Time-of-flight = distance. One (angle, distance) pair is stored as a data point.
+              </div>
+            </div>
+            <div class="step-item step-inactive" id="step4">
+              <div class="step-num">4</div>
+              <div class="step-body">
+                <strong>Sweep completes → scan data</strong><br>
+                After the full sweep, we have our array of distances — the input to integration!
+              </div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ═══ ROW 2: Live data output ═══ -->
+    <section class="data-row">
+
+      <div class="data-card">
+        <div class="data-card-header">
+          <h2 class="data-card-title">📊 Live Scan Data — Building the Array</h2>
+          <div class="scan-status" id="scanStatus">Waiting for sweep…</div>
+        </div>
+
+        <!-- Live array display -->
+        <div class="array-display">
+          <span class="array-label mono">data = [</span>
+          <div class="array-values" id="arrayValues"></div>
+          <span class="array-label mono">]</span>
+        </div>
+
+        <!-- Bar chart of distances -->
+        <canvas id="barChart" class="bar-canvas"></canvas>
+
+        <p class="data-note">
+          Each bar = one laser ray's measured distance to the obstacle surface. Together they form the 1D scan array
+          that feeds into Rectangle / Trapezoid / Simpson integration to compute the obstacle's occupied area.
+        </p>
+      </div>
+
+    </section>
+
+    <!-- ═══ ROW 3: Resolution comparison ═══ -->
+    <section class="compare-section">
+      <h2 class="section-title">How Scan Resolution Affects Integration Accuracy</h2>
+      <p class="section-desc">The angle between rays is <strong>h</strong> (the step size in our integration). Fewer
+        rays = larger h = more approximation error.</p>
+
+      <div class="compare-grid">
+        <div class="compare-card compare-bad">
+          <div class="compare-header">
+            <span class="compare-badge badge-red">Coarse — n=4 rays</span>
+            <span class="compare-err">High error (Rectangle typical)</span>
+          </div>
+          <canvas id="cmpCoarse" class="cmp-canvas"></canvas>
+          <p class="compare-desc">Only 4 laser hits → large gaps between points → integration misses the true obstacle
+            shape drastically.</p>
+        </div>
+
+        <div class="compare-card compare-mid">
+          <div class="compare-header">
+            <span class="compare-badge badge-orange">Medium — n=10 rays</span>
+            <span class="compare-err">Moderate error (Trapezoid quality)</span>
+          </div>
+          <canvas id="cmpMid" class="cmp-canvas"></canvas>
+          <p class="compare-desc">10 rays (our demo data). Reasonable shape approximation — good enough for Trapezoid
+            and Simpson integration.</p>
+        </div>
+
+        <div class="compare-card compare-good">
+          <div class="compare-header">
+            <span class="compare-badge badge-green">Fine — n=36 rays</span>
+            <span class="compare-err">Near-zero error (Simpson excellence)</span>
+          </div>
+          <canvas id="cmpFine" class="cmp-canvas"></canvas>
+          <p class="compare-desc">36 rays → dense point cloud → obstacle boundary reconstructed almost perfectly. h is
+            tiny → Simpson error → 0.</p>
+        </div>
+      </div>
+    </section>
+
+
+
+    <!-- ═══ CTA: Back to simulator ═══ -->
+    <section class="cta-section">
+      <div class="cta-card">
+        <div class="cta-icon">🚗</div>
+        <div>
+          <h2 class="cta-title">Now see what the car does with this data</h2>
+          <p class="cta-desc">The scan array you just built is exactly what feeds into the Rectangle, Trapezoid and
+            Simpson integration methods — go compare how each one interprets the obstacle.</p>
+        </div>
+        <a href="index.html" class="cta-btn">Open Safety Braking Simulator →</a>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="app-footer">
+    <p>LiDAR Sensor Explainer · Numerical Integration Demo · Autonomous Navigation</p>
+  </footer>
+
+  <script src="sensor.js"></script>
+</body>
+
+</html>
